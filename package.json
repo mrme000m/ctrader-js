@@ -1,0 +1,53 @@
+{
+  "name": "ctrader-js",
+  "version": "1.0.0",
+  "description": "Universal cTrader Open API client for browsers, Node.js, and Cloudflare Workers",
+  "type": "module",
+  "main": "./index.js",
+  "module": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./index.js",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "src/"
+  ],
+  "scripts": {
+    "test": "node --test tests/integration.test.js",
+    "test:verbose": "node --test --reporter=spec tests/integration.test.js",
+    "example:info": "node examples/account-info.js",
+    "example:trade": "node examples/place-order.js",
+    "example:stream": "node examples/stream-spots.js"
+  },
+  "keywords": [
+    "ctrader",
+    "openapi",
+    "trading",
+    "forex",
+    "websocket",
+    "cloudflare-workers"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@logtail/node": "^0.5.6",
+    "dotenv": "^16.4.5"
+  },
+  "dependencies": {
+    "protobufjs": "^8.0.0"
+  },
+  "peerDependencies": {
+    "@logtail/node": ">=0.4.0"
+  },
+  "peerDependenciesMeta": {
+    "@logtail/node": {
+      "optional": true
+    }
+  }
+}
