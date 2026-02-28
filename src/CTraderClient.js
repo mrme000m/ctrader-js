@@ -1208,8 +1208,8 @@ export class CTraderClient extends EventEmitter {
    * @param {string|number} ctidTraderAccountId
    * @param {number} positionId
    * @param {object} params
-   * @param {number}  [params.stopLoss]              - Absolute SL price (raw integer units)
-   * @param {number}  [params.takeProfit]            - Absolute TP price (raw integer units)
+   * @param {number}  [params.stopLoss]              - Absolute SL as a float price (e.g. 58340.50), same units as market price
+   * @param {number}  [params.takeProfit]            - Absolute TP as a float price (e.g. 71304.28)
    * @param {boolean} [params.trailingStopLoss]
    * @param {boolean} [params.guaranteedStopLoss]
    * @param {number}  [params.stopLossTriggerMethod]
@@ -1244,9 +1244,10 @@ export class CTraderClient extends EventEmitter {
   setSlTpInPips(ctidTraderAccountId, positionId, entryRaw, tradeSide, pipPosition, opts = {}) {
     const { slPips, tpPips, ...rest } = opts;
     const sltp = CTraderClient.slTpFromPips(entryRaw, { slPips, tpPips, tradeSide, pipPosition });
+    // amendPositionSltp expects float prices (e.g. 58340.50), not raw integers.
     return this.amendPositionSltp(ctidTraderAccountId, positionId, {
-      ...(sltp.stopLoss   !== undefined ? { stopLoss:   sltp.stopLoss   } : {}),
-      ...(sltp.takeProfit !== undefined ? { takeProfit: sltp.takeProfit } : {}),
+      ...(sltp.stopLoss   !== undefined ? { stopLoss:   CTraderClient.normalizePrice(sltp.stopLoss)   } : {}),
+      ...(sltp.takeProfit !== undefined ? { takeProfit: CTraderClient.normalizePrice(sltp.takeProfit) } : {}),
       ...rest,
     });
   }
