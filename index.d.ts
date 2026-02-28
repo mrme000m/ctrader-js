@@ -757,6 +757,32 @@ export interface TimeRangeParams {
   toTimestamp?: number;
 }
 
+/** Options for {@link CTraderClient.slTpFromPips}. */
+export interface SlTpFromPipsOptions {
+  /** Stop-loss distance in pips (positive). 0 = omit stop-loss. @default 0 */
+  slPips?: number;
+  /** Take-profit distance in pips (positive). 0 = omit take-profit. @default 0 */
+  tpPips?: number;
+  /** Trade direction – determines which side SL/TP are placed on. @default TradeSide.BUY */
+  tradeSide?: TradeSide;
+  /**
+   * Symbol pip position (OASymbol.pipPosition).
+   * 1 pip = 10^(5 − pipPosition) raw price units.
+   * @default 4  (typical for 5-decimal FX pairs like EURUSD)
+   */
+  pipPosition?: number;
+}
+
+/** Options for the `opts` param of {@link CTraderClient.setSlTpInPips}. */
+export interface SetSlTpInPipsOptions {
+  /** Stop-loss distance in pips (positive). Omit or 0 to keep the current SL. */
+  slPips?: number;
+  /** Take-profit distance in pips (positive). Omit or 0 to keep the current TP. */
+  tpPips?: number;
+  trailingStopLoss?: boolean;
+  guaranteedStopLoss?: boolean;
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // CTraderClient
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1044,6 +1070,165 @@ export declare class CTraderClient extends EventEmitter {
     leverageId: number,
   ): Promise<{ leverage: DynamicLeverage }>;
 
+  // ── Order-type convenience wrappers ──────────────────────────────────────
+
+  /**
+   * Place a MARKET order.
+   * Sugar for `newOrder(…, { orderType: OrderType.MARKET, … })`.
+   */
+  marketOrder(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+    tradeSide: TradeSide,
+    volume: number,
+    params?: Partial<NewOrderParams>,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Place a LIMIT order (GTC by default).
+   * Sugar for `newOrder(…, { orderType: OrderType.LIMIT, … })`.
+   */
+  limitOrder(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+    tradeSide: TradeSide,
+    volume: number,
+    /** Raw integer price – use {@link CTraderClient.priceToRaw}. */
+    limitPrice: number,
+    params?: Partial<NewOrderParams>,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Place a STOP order (GTC by default).
+   * Sugar for `newOrder(…, { orderType: OrderType.STOP, … })`.
+   */
+  stopOrder(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+    tradeSide: TradeSide,
+    volume: number,
+    /** Raw integer price – use {@link CTraderClient.priceToRaw}. */
+    stopPrice: number,
+    params?: Partial<NewOrderParams>,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Place a MARKET_RANGE order (slippage-capped market order).
+   * Fills at `baseSlippagePrice` ± `slippageInPoints`; rejected outside the band.
+   */
+  marketRangeOrder(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+    tradeSide: TradeSide,
+    volume: number,
+    /** Reference fill price (raw). */
+    baseSlippagePrice: number,
+    /** Max deviation from reference price in raw units. */
+    slippageInPoints: number,
+    params?: Partial<NewOrderParams>,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Place a STOP_LIMIT order (GTC by default).
+   * Becomes a MARKET_RANGE once the stop price is triggered.
+   */
+  stopLimitOrder(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+    tradeSide: TradeSide,
+    volume: number,
+    /** Trigger price (raw). */
+    stopPrice: number,
+    /** Slippage tolerance once triggered (raw units). */
+    slippageInPoints: number,
+    params?: Partial<NewOrderParams>,
+  ): Promise<ExecutionEvent>;
+
+  // ── Position management helpers ───────────────────────────────────────────
+
+  /**
+   * Amend the SL and/or TP of an open position.
+   * Thin alias for {@link amendPositionSltp}.
+   */
+  setSlTp(
+    ctidTraderAccountId: number | string,
+    positionId: number,
+    params: AmendPositionSltpParams,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Set SL/TP as pip distances from a known entry price.
+   *
+   * Direction is derived from `tradeSide`:
+   * - BUY:  SL = entry − slPips × pipSize,  TP = entry + tpPips × pipSize
+   * - SELL: SL = entry + slPips × pipSize,  TP = entry − tpPips × pipSize
+   *
+   * @param entryRaw    Entry price in raw integer units (×100 000).
+   * @param tradeSide   TradeSide.BUY or SELL.
+   * @param pipPosition OASymbol.pipPosition from {@link getSymbolDetail}.
+   */
+  setSlTpInPips(
+    ctidTraderAccountId: number | string,
+    positionId: number,
+    entryRaw: number,
+    tradeSide: TradeSide,
+    pipPosition: number,
+    opts?: SetSlTpInPipsOptions,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Close an open position, specifying volume in lots.
+   * Converts lots → raw volume via {@link CTraderClient.lotsToVolume}.
+   */
+  closePositionByLots(
+    ctidTraderAccountId: number | string,
+    positionId: number,
+    lots: number,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Partially (or fully) close a position by percentage of its current volume.
+   * @param currentVolume Current full volume in raw units.
+   * @param percent       Percentage to close, `0 < percent ≤ 100`.
+   */
+  closePositionByPercent(
+    ctidTraderAccountId: number | string,
+    positionId: number,
+    currentVolume: number,
+    percent: number,
+  ): Promise<ExecutionEvent>;
+
+  /**
+   * Close **all** currently open positions at full volume.
+   * Calls {@link reconcile} then closes each position sequentially.
+   * @returns Array of ExecutionEvents, one per closed position.
+   */
+  closeAllPositions(
+    ctidTraderAccountId: number | string,
+  ): Promise<ExecutionEvent[]>;
+
+  // ── Symbol resolution helpers ─────────────────────────────────────────────
+
+  /**
+   * Look up a symbol by display name (case-insensitive).
+   * Returns the {@link LightSymbol} with `symbolId`, `baseAssetId`, `quoteAssetId`.
+   * @throws {Error} if the name is not found in the account's symbol list.
+   */
+  resolveSymbol(
+    ctidTraderAccountId: number | string,
+    symbolName: string,
+  ): Promise<LightSymbol>;
+
+  /**
+   * Get full {@link OASymbol} detail for a single symbol.
+   * Includes `pipPosition`, `digits`, `minVolume`, `maxVolume`, leverage, etc.
+   * @throws {Error} if the symbol ID is not found.
+   */
+  getSymbolDetail(
+    ctidTraderAccountId: number | string,
+    symbolId: number,
+  ): Promise<OASymbol>;
+
   // ── Low-level ─────────────────────────────────────────────────────────────
 
   /** Send a raw protobuf message without waiting for a response. */
@@ -1054,6 +1239,31 @@ export declare class CTraderClient extends EventEmitter {
   /** Convert raw integer price (1/100 000 units) to a human-readable float. */
   static normalizePrice(rawPrice: number): number;
 
+  /**
+   * Convert a human-readable float price to raw integer units (×100 000, rounded).
+   * e.g. `priceToRaw(1.09650)` → `109650`, `priceToRaw(64823.98)` → `6482398000`.
+   */
+  static priceToRaw(price: number): number;
+
+  /**
+   * Convert a pip count to the equivalent raw price-unit delta.
+   *
+   * `1 pip = 10^(5 − pipPosition)` raw units:
+   * - EURUSD (pipPosition=4): 1 pip = 10  raw = 0.0001 EUR
+   * - USDJPY (pipPosition=2): 1 pip = 1000 raw = 0.01 JPY
+   * - BTCUSD (pipPosition=1): 1 pip = 10000 raw = $0.10
+   *
+   * @param pips        Number of pips to convert.
+   * @param pipPosition `OASymbol.pipPosition` from {@link getSymbolDetail}.
+   */
+  static pipsToRaw(pips: number, pipPosition: number): number;
+
+  /**
+   * Convert a raw price delta back to pips.
+   * Inverse of {@link CTraderClient.pipsToRaw}.
+   */
+  static rawToPips(rawDelta: number, pipPosition: number): number;
+
   /** Convert raw API volume to lots (rawVolume / 100 000). */
   static normalizeLots(rawVolume: number): number;
 
@@ -1062,6 +1272,27 @@ export declare class CTraderClient extends EventEmitter {
 
   /** Apply the `moneyDigits` scale factor to a raw monetary value. */
   static normalizeMoneyValue(rawValue: number, moneyDigits: number): number;
+
+  /**
+   * Convert a human-readable monetary amount to its raw API representation.
+   * Inverse of {@link CTraderClient.normalizeMoneyValue}.
+   */
+  static moneyToRaw(amount: number, moneyDigits: number): number;
+
+  /**
+   * Compute absolute stop-loss and take-profit raw prices from pip distances.
+   *
+   * - BUY:  SL = entry − slPips × pipSize,  TP = entry + tpPips × pipSize
+   * - SELL: SL = entry + slPips × pipSize,  TP = entry − tpPips × pipSize
+   *
+   * Returns `undefined` for a level when the corresponding pip count is 0.
+   *
+   * @param entryRaw Raw entry price (×100 000).
+   */
+  static slTpFromPips(
+    entryRaw: number,
+    opts?: SlTpFromPipsOptions,
+  ): { stopLoss: number | undefined; takeProfit: number | undefined };
 
   // ── Typed event overloads ─────────────────────────────────────────────────
 

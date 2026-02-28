@@ -10,12 +10,13 @@
  *     ENV=demo node examples/account-info.js
  */
 import { CTraderClient, CTraderClient as CTC } from '../index.js';
+import { config } from './config.js';
 
 const client = new CTraderClient({
-  clientId:     process.env.CTRADER_CLIENT_ID,
-  clientSecret: process.env.CTRADER_CLIENT_SECRET,
-  env:          process.env.ENV ?? 'demo',
-  debug:        process.env.DEBUG === '1',
+  clientId: config.clientId,
+  clientSecret: config.clientSecret,
+  env: process.env.ENV ?? 'demo',
+  debug: process.env.DEBUG === '1',
 });
 
 client.on('error', (err) => console.error('[error]', err.message));
@@ -25,8 +26,7 @@ async function main() {
   console.log('✓ Connected and app authenticated');
 
   // Get accounts for the access token
-  const accessToken = process.env.CTRADER_ACCESS_TOKEN;
-  const { ctidTraderAccount } = await client.getAccountsByToken(accessToken);
+  const { ctidTraderAccount } = await client.getAccountsByToken(config.accessToken);
   console.log('Accounts:', ctidTraderAccount);
 
   if (!ctidTraderAccount?.length) {
@@ -36,7 +36,7 @@ async function main() {
   }
 
   const accountId = ctidTraderAccount[0].ctidTraderAccountId;
-  await client.authorizeAccount(accountId, accessToken);
+  await client.authorizeAccount(accountId, config.accessToken);
   console.log(`✓ Authorised account ${accountId}`);
 
   const { trader } = await client.getTrader(accountId);

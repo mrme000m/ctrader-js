@@ -1398,6 +1398,12 @@ describe('Response schema validation', () => {
       'Trendbar', 'TickData', 'Deal', 'Order', 'Position', 'Trader',
       'OrderType', 'TradeSide', 'TrendbarPeriod', 'QuoteType', 'ExecutionType',
       'OrderStatus', 'PositionStatus', 'AccountType', 'TimeInForce',
+      // convenience-method additions
+      'SlTpFromPipsOptions', 'SetSlTpInPipsOptions',
+      'marketOrder', 'limitOrder', 'stopOrder', 'marketRangeOrder', 'stopLimitOrder',
+      'setSlTp', 'setSlTpInPips', 'closePositionByLots', 'closePositionByPercent',
+      'closeAllPositions', 'resolveSymbol', 'getSymbolDetail',
+      'priceToRaw', 'pipsToRaw', 'rawToPips', 'moneyToRaw', 'slTpFromPips',
     ]) {
       assert.ok(dts.includes(decl), `index.d.ts should declare '${decl}'`);
     }
@@ -1405,3 +1411,305 @@ describe('Response schema validation', () => {
   });
 });
 
+// ═════════════════════════════════════════════════════════════════════════════
+// C O N V E N I E N C E  M E T H O D S
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe('Convenience methods — static math helpers', () => {
+  // These tests exercise CTraderClient.* statics only — no server calls.
+
+  it('priceToRaw — round-trip with normalizePrice', () => {
+    assert.equal(CTraderClient.priceToRaw(1.98),      198_000);
+    assert.equal(CTraderClient.priceToRaw(1.09650),   109_650);
+    assert.equal(CTraderClient.priceToRaw(64823.98),  6_482_398_000);
+    assert.equal(CTraderClient.priceToRaw(0),         0);
+    // round-trip
+    assert.equal(CTraderClient.normalizePrice(CTraderClient.priceToRaw(1.23456)), 1.23456);
+  });
+
+  it('pipsToRaw and rawToPips — inverse pair', () => {
+    // EURUSD: pipPosition=4, 1 pip = 10 raw = 0.0001
+    assert.equal(CTraderClient.pipsToRaw(1,   4),  10);
+    assert.equal(CTraderClient.pipsToRaw(10,  4),  100);
+    assert.equal(CTraderClient.pipsToRaw(100, 4),  1_000);
+    // USDJPY: pipPosition=2, 1 pip = 1000 raw = 0.01
+    assert.equal(CTraderClient.pipsToRaw(1,   2),  1_000);
+    assert.equal(CTraderClient.pipsToRaw(50,  2),  50_000);
+    // BTCUSD: pipPosition=1, 1 pip = 10000 raw = $0.10
+    assert.equal(CTraderClient.pipsToRaw(1,   1),  10_000);
+    assert.equal(CTraderClient.pipsToRaw(100, 1),  1_000_000);
+    // inverse
+    assert.equal(CTraderClient.rawToPips(10,      4), 1);
+    assert.equal(CTraderClient.rawToPips(1_000,   2), 1);
+    assert.equal(CTraderClient.rawToPips(10_000,  1), 1);
+    assert.equal(CTraderClient.rawToPips(CTraderClient.pipsToRaw(37, 4), 4), 37);
+  });
+
+  it('moneyToRaw — inverse of normalizeMoneyValue', () => {
+    assert.equal(CTraderClient.moneyToRaw(100,      2), 10_000);
+    assert.equal(CTraderClient.moneyToRaw(100.53099944, 8), 10_053_099_944);
+    assert.equal(CTraderClient.moneyToRaw(1,        0), 1);
+    // round-trip
+    const raw = CTraderClient.moneyToRaw(12345.67, 2);
+    assert.equal(CTraderClient.normalizeMoneyValue(raw, 2), 12345.67);
+  });
+
+  it('slTpFromPips — BUY: SL below entry, TP above', () => {
+    // EURUSD entry 1.10000 = 110000 raw, pipPosition=4
+    const entry = 110_000;
+    const { stopLoss, takeProfit } = CTraderClient.slTpFromPips(entry, {
+      slPips: 20, tpPips: 40, tradeSide: TradeSide.BUY, pipPosition: 4,
+    });
+    // 20 pips = 200 raw (pipSize=10), so SL = 110000 - 200 = 109800
+    assert.equal(stopLoss,   entry - 200,  'BUY SL is below entry');
+    assert.equal(takeProfit, entry + 400,  'BUY TP is above entry');
+    assert.ok(stopLoss  < entry, 'stopLoss < entry for BUY');
+    assert.ok(takeProfit > entry, 'takeProfit > entry for BUY');
+  });
+
+  it('slTpFromPips — SELL: SL above entry, TP below', () => {
+    const entry = 110_000;
+    const { stopLoss, takeProfit } = CTraderClient.slTpFromPips(entry, {
+      slPips: 20, tpPips: 40, tradeSide: TradeSide.SELL, pipPosition: 4,
+    });
+    // SELL: SL = entry + 200 = 110200, TP = entry - 400 = 109600
+    assert.equal(stopLoss,   entry + 200, 'SELL SL is above entry');
+    assert.equal(takeProfit, entry - 400, 'SELL TP is below entry');
+  });
+
+  it('slTpFromPips — omitted pip count yields undefined', () => {
+    const { stopLoss, takeProfit } = CTraderClient.slTpFromPips(100_000, { tpPips: 10, pipPosition: 4 });
+    assert.equal(stopLoss,   undefined, 'stopLoss is undefined when slPips=0');
+    assert.equal(typeof takeProfit, 'number');
+  });
+
+  it('slTpFromPips — BTCUSD (pipPosition=1)', () => {
+    // BTCUSD: pipPosition=1, pipSize=10000. Entry $64000 = 6400000000 raw.
+    const entry = 6_400_000_000;
+    const { stopLoss, takeProfit } = CTraderClient.slTpFromPips(entry, {
+      slPips: 1000, tpPips: 2000, tradeSide: TradeSide.BUY, pipPosition: 1,
+    });
+    // 1000 pips × 10000 = 10 000 000 raw = $100
+    assert.equal(stopLoss,   entry - 10_000_000, 'BTCUSD BUY SL $100 below entry');
+    assert.equal(takeProfit, entry + 20_000_000, 'BTCUSD BUY TP $200 above entry');
+  });
+});
+
+describe('Convenience methods — symbol helpers', () => {
+  it('resolveSymbol — returns LightSymbol with correct symbolId', TIMEOUT, async () => {
+    const sym = await client.resolveSymbol(ACCOUNT_ID, PRIMARY_SYMBOL);
+    assert.equal(sym.symbolId, symbolId, 'resolveSymbol returns the correct symbolId');
+    assert.equal(typeof (sym.symbolName ?? sym.name), 'string');
+    console.log(`  resolveSymbol('${PRIMARY_SYMBOL}') → symbolId=${sym.symbolId}`);
+  });
+
+  it('resolveSymbol — case-insensitive match', TIMEOUT, async () => {
+    const sym = await client.resolveSymbol(ACCOUNT_ID, PRIMARY_SYMBOL.toLowerCase());
+    assert.equal(sym.symbolId, symbolId);
+  });
+
+  it('resolveSymbol — unknown symbol throws', TIMEOUT, async () => {
+    await assert.rejects(
+      () => client.resolveSymbol(ACCOUNT_ID, 'DOES_NOT_EXIST_XYZ'),
+      (err) => { assert.ok(err.message.includes('not found')); return true; },
+    );
+  });
+
+  it('getSymbolDetail — returns OASymbol with pipPosition', TIMEOUT, async () => {
+    const sym = await client.getSymbolDetail(ACCOUNT_ID, symbolId);
+    const sid = sym.symbolId ?? sym.id;
+    assert.equal(sid, symbolId);
+    assert.equal(typeof sym.pipPosition, 'number', 'OASymbol.pipPosition is a number');
+    assert.equal(typeof sym.digits,      'number', 'OASymbol.digits is a number');
+    console.log(`  getSymbolDetail(${symbolId}) → pipPosition=${sym.pipPosition} digits=${sym.digits}`);
+  });
+
+  it('getSymbolDetail — invalid id throws', TIMEOUT, async () => {
+    await assert.rejects(
+      () => client.getSymbolDetail(ACCOUNT_ID, 999_999_999),
+      (err) => { assert.ok(err instanceof Error); return true; },
+    );
+  });
+});
+
+describe('Convenience methods — order wrappers', () => {
+  // Fetch pipPosition once for the pip-based tests in this suite
+  let symbolPipPosition;
+  before(async () => {
+    const sym = await client.getSymbolDetail(ACCOUNT_ID, symbolId);
+    symbolPipPosition = sym.pipPosition;
+  });
+
+  it('marketOrder — opens and closes a BUY position', TIMEOUT, async () => {
+    const exec = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME);
+    assert.ok(exec.executionType != null, 'executionType present');
+    const pid = exec.position?.positionId;
+    assert.ok(pid != null, 'position opened');
+    await new Promise((r) => setTimeout(r, 1500));
+    const closeExec = await client.closePosition(ACCOUNT_ID, pid, MIN_VOLUME);
+    assert.ok(closeExec.executionType != null);
+    console.log(`  marketOrder BUY positionId=${pid} → closed`);
+  });
+
+  it('limitOrder — places order well below market and cancels', TIMEOUT, async () => {
+    // Place limit BUY at 5% below current ask – guaranteed not to fill
+    const limitPrice = Math.round(currentAskRaw * 0.95);
+    const exec = await client.limitOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME, limitPrice);
+    const orderId = exec.order?.orderId;
+    assert.ok(orderId != null, 'order placed');
+    // Wait for the order to settle before cancelling (avoids PENDING_EXECUTION race)
+    await new Promise((r) => setTimeout(r, 1500));
+    await client.cancelOrder(ACCOUNT_ID, orderId);
+    console.log(`  limitOrder at ${CTraderClient.normalizePrice(limitPrice).toFixed(2)} orderId=${orderId} → cancelled`);
+  });
+
+  it('stopOrder — places order well above market and cancels', TIMEOUT, async () => {
+    // STOP SELL above market – will not trigger
+    const stopPrice = Math.round(currentBidRaw * 1.05);
+    const exec = await client.stopOrder(ACCOUNT_ID, symbolId, TradeSide.SELL, MIN_VOLUME, stopPrice);
+    const orderId = exec.order?.orderId;
+    assert.ok(orderId != null, 'stop order placed');
+    // Wait for the order to settle before cancelling
+    await new Promise((r) => setTimeout(r, 1500));
+    await client.cancelOrder(ACCOUNT_ID, orderId);
+    console.log(`  stopOrder at ${CTraderClient.normalizePrice(stopPrice).toFixed(2)} orderId=${orderId} → cancelled`);
+  });
+
+  it('stopLimitOrder — places order well above market and cancels', TIMEOUT, async () => {
+    const stopPrice       = Math.round(currentBidRaw * 1.05);
+    const slippagePoints  = CTraderClient.pipsToRaw(50, symbolPipPosition);
+    const exec = await client.stopLimitOrder(
+      ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME, stopPrice, slippagePoints,
+    );
+    const orderId = exec.order?.orderId;
+    assert.ok(orderId != null, 'stop-limit order placed');
+    await client.cancelOrder(ACCOUNT_ID, orderId);
+    console.log(`  stopLimitOrder orderId=${orderId} → cancelled`);
+  });
+
+  it('marketRangeOrder — opens with slippage band and closes', TIMEOUT, async () => {
+    // Use the current ask as the base price with a generous 500-pip slippage band
+    const slippagePoints = CTraderClient.pipsToRaw(500, symbolPipPosition);
+    const exec = await client.marketRangeOrder(
+      ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME, currentAskRaw, slippagePoints,
+    );
+    const pid = exec.position?.positionId;
+    assert.ok(pid != null, 'position opened via marketRangeOrder');
+    await new Promise((r) => setTimeout(r, 1500));
+    await client.closePosition(ACCOUNT_ID, pid, MIN_VOLUME);
+    console.log(`  marketRangeOrder positionId=${pid} → closed`);
+  });
+});
+
+describe('Convenience methods — position management', () => {
+  let symbolPipPosition;  // pipPosition for SL/TP pip tests
+  before(async () => {
+    const sym = await client.getSymbolDetail(ACCOUNT_ID, symbolId);
+    symbolPipPosition = sym.pipPosition;
+  });
+
+  it('setSlTp — amends absolute SL and TP on an open position', TIMEOUT, async () => {
+    // Open a market BUY
+    const exec = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME);
+    const pid   = exec.position?.positionId;
+    assert.ok(pid != null);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // Use wide absolute distances (10% below setup-bid / 20% above setup-ask).
+    // This keeps us safely outside any broker minimum-stop-distance requirement.
+    const sl = Math.round(currentBidRaw * 0.90);
+    const tp = Math.round(currentAskRaw * 1.20);
+    const amended = await client.setSlTp(ACCOUNT_ID, pid, { stopLoss: sl, takeProfit: tp });
+    assert.ok(amended.executionType != null, 'setSlTp returned ExecutionEvent');
+    console.log(`  setSlTp pid=${pid} sl=${CTraderClient.normalizePrice(sl).toFixed(2)} tp=${CTraderClient.normalizePrice(tp).toFixed(2)}`);
+
+    await client.closePosition(ACCOUNT_ID, pid, MIN_VOLUME);
+  });
+
+  it('setSlTpInPips — sets SL/TP as pip distances', TIMEOUT, async () => {
+    const exec  = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME);
+    const pid   = exec.position?.positionId;
+    assert.ok(pid != null);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // Use large fixed pip counts so the stop is always beyond any broker minimum.
+    // For BTCUSD (pipPosition=1, 1 pip = $0.10): 50000 pips = $5000 below entry.
+    // For EURUSD (pipPosition=4, 1 pip = 0.0001): 50000 pips = 5 full points – still large.
+    const slPips = 50_000;
+    const tpPips = 100_000;
+
+    const amended = await client.setSlTpInPips(
+      ACCOUNT_ID, pid, currentAskRaw, TradeSide.BUY, symbolPipPosition, { slPips, tpPips },
+    );
+    assert.ok(amended.executionType != null, 'setSlTpInPips returned ExecutionEvent');
+    console.log(`  setSlTpInPips pid=${pid} slPips=${slPips} tpPips=${tpPips}`);
+
+    await client.closePosition(ACCOUNT_ID, pid, MIN_VOLUME);
+  });
+
+  it('closePositionByLots — opens with raw volume, closes via lots', TIMEOUT, async () => {
+    // MIN_VOLUME=1 raw = lotsToVolume(0.00001)
+    const exec = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME);
+    const pid  = exec.position?.positionId;
+    assert.ok(pid != null);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    const lots = CTraderClient.normalizeLots(MIN_VOLUME);
+    const closeExec = await client.closePositionByLots(ACCOUNT_ID, pid, lots);
+    assert.ok(closeExec.executionType != null);
+    console.log(`  closePositionByLots lots=${lots} pid=${pid} → closed`);
+  });
+
+  it('closePositionByPercent — partial (50%) then full close', TIMEOUT, async () => {
+    // Need a volume divisible by 2 for 50% test; use 2 × MIN_VOLUME
+    const vol  = MIN_VOLUME * 2;
+    const exec = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, vol);
+    const pid  = exec.position?.positionId;
+    assert.ok(pid != null);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // close 50%
+    const half = await client.closePositionByPercent(ACCOUNT_ID, pid, vol, 50);
+    assert.ok(half.executionType != null, 'half-close ExecutionEvent present');
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // close the remaining 50%
+    const rest = await client.closePositionByPercent(ACCOUNT_ID, pid, vol, 50);
+    assert.ok(rest.executionType != null, 'remainder-close ExecutionEvent present');
+    console.log(`  closePositionByPercent(50%+50%) pid=${pid} → fully closed`);
+  });
+
+  it('closePositionByPercent — rejects invalid percent', () => {
+    assert.throws(() => client.closePositionByPercent(ACCOUNT_ID, 1, 100, 0),   /percent/);
+    assert.throws(() => client.closePositionByPercent(ACCOUNT_ID, 1, 100, 101), /percent/);
+    assert.throws(() => client.closePositionByPercent(ACCOUNT_ID, 1, 100, -5),  /percent/);
+  });
+
+  it('closeAllPositions — opens one position then closes all', TIMEOUT, async () => {
+    // Pre-clean: sweep any orphaned positions left open by earlier test failures
+    // so that the final "no open positions" assertion is reliable.
+    const { position: orphans } = await client.reconcile(ACCOUNT_ID);
+    if (orphans.length > 0) {
+      await client.closeAllPositions(ACCOUNT_ID);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+
+    // Ensure at least one position is open
+    const exec = await client.marketOrder(ACCOUNT_ID, symbolId, TradeSide.BUY, MIN_VOLUME);
+    assert.ok(exec.position?.positionId != null);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    const results = await client.closeAllPositions(ACCOUNT_ID);
+    assert.ok(Array.isArray(results), 'returns an array');
+    assert.ok(results.length >= 1, 'at least one position was closed');
+    for (const r of results) {
+      assert.ok(r.executionType != null, 'each close result has executionType');
+    }
+
+    // Verify account is now flat
+    await new Promise((r) => setTimeout(r, 1500));
+    const { position: remaining } = await client.reconcile(ACCOUNT_ID);
+    assert.equal(remaining.length, 0, 'no open positions after closeAllPositions');
+    console.log(`  closeAllPositions closed ${results.length} position(s)`);
+  });
+});

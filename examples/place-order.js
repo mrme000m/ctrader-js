@@ -9,15 +9,14 @@
  *     ENV=demo node examples/place-order.js
  */
 import { CTraderClient, OrderType, TradeSide } from '../index.js';
+import { config } from './config.js';
 
 const client = new CTraderClient({
-  clientId:     process.env.CTRADER_CLIENT_ID,
-  clientSecret: process.env.CTRADER_CLIENT_SECRET,
-  env:          process.env.ENV ?? 'demo',
-  debug:        process.env.DEBUG === '1',
+  clientId: config.clientId,
+  clientSecret: config.clientSecret,
+  env: process.env.ENV ?? 'demo',
+  debug: process.env.DEBUG === '1',
 });
-
-const accessToken = process.env.CTRADER_ACCESS_TOKEN;
 const symbolId    = Number(process.env.SYMBOL_ID ?? 1);
 
 client.on('error', (err) => console.error('[error]', err.message));
@@ -26,11 +25,11 @@ async function main() {
   await client.connect();
   console.log('✓ Connected');
 
-  const { ctidTraderAccount } = await client.getAccountsByToken(accessToken);
+  const { ctidTraderAccount } = await client.getAccountsByToken(config.accessToken);
   if (!ctidTraderAccount?.length) throw new Error('No accounts found');
 
   const accountId = ctidTraderAccount[0].ctidTraderAccountId;
-  await client.authorizeAccount(accountId, accessToken);
+  await client.authorizeAccount(accountId, config.accessToken);
   console.log(`✓ Authorised account ${accountId}`);
 
   // ── Place a 0.01-lot MARKET BUY ──────────────────────────────────────────

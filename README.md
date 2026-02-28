@@ -197,17 +197,47 @@ export default {
 
 ## 🎯 Examples
 
-The `examples/` directory contains ready-to-run examples:
+Check out the [examples directory](./examples/) for comprehensive usage examples covering all API features:
 
-- `account-info.js` - Retrieve account information
-- `place-order.js` - Place and close a market order
-- `stream-spots.js` - Stream real-time price data
-- `cloudflare-worker.js` - Cloudflare Workers integration
+### 🔐 Authentication & Account Management
+- **Account Info** - Basic account information and balance retrieval
+- **Auth Management** - Complete authentication flow and multi-account operations
 
-Run examples with:
+### 📊 Market Data
+- **Symbols Info** - Retrieve symbol information and details
+- **Stream Spots** - Real-time spot price streaming
+- **Market Data Subscriptions** - Comprehensive real-time data (spots, trendbars, depth)
+- **Historical Data** - Retrieve historical trendbars, tick data, and deal history
+
+### 💼 Trading Operations
+- **Place Order** - Basic market order placement and management
+- **Order Management** - Advanced order operations (limit, stop, stop-limit, amend, cancel)
+- **Position Management** - Position operations, SL/TP management, and P&L tracking
+- **Advanced Trading** - Sophisticated trading strategies with risk management
+
+### 💰 Risk & Margin Management
+- **Margin & Leverage** - Margin calculations, leverage tiers, and margin call management
+
+### ☁️ Deployment
+- **Cloudflare Worker** - Example implementation for Cloudflare Workers environment
+
 ```bash
-CTRADER_CLIENT_ID=xxx CTRADER_CLIENT_SECRET=yyy CTRADER_ACCESS_TOKEN=zzz ENV=demo node examples/account-info.js
+# Clone the repository
+git clone https://github.com/mrme000m/ctrader-js.git
+cd ctrader-js
+
+# Install dependencies
+npm install
+
+# Configure environment variables
+cp .env.example .env
+# Edit .env with your cTrader API credentials
+
+# Run examples
+ENV=demo node examples/account-info.js
 ```
+
+For detailed example documentation, see [examples/README.md](./examples/README.md).
 
 ## 🛠 Development
 
